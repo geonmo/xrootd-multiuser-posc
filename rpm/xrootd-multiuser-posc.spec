@@ -1,6 +1,6 @@
 Name: xrootd-multiuser-posc
 Version: 0.2.0
-Release: 1%{?dist}
+Release: 2%{?dist}
 Summary: Persist-on-successful-close (rename-on-close) OSS plugin for xrootd-multiuser
 
 License: Apache-2.0
@@ -48,6 +48,11 @@ install -d -m 1733 %{buildroot}%{_localstatedir}/spool/xrootd/posc-journal
 %dir %attr(1733,xrootd,xrootd) %{_localstatedir}/spool/xrootd/posc-journal
 
 %changelog
+* Wed Dec 02 2026 Geonmo Ryu <geonmo@kisti.re.kr> - 0.2.0-2
+- Build against xrootd 5 or 6 (rpmbuild --define 'xrootd_major 6'); the plugin
+  is libXrdMultiuserPosc-<major>.so
+- Fix warnings reported with maximum compiler warning flags
+
 * Thu Oct 22 2026 Geonmo Ryu <geonmo@kisti.re.kr> - 0.2.0-1
 - On SIGTERM, close every open file (uploads and reads) with the IDs it was
   opened with before exiting, instead of letting the kernel close them as the
