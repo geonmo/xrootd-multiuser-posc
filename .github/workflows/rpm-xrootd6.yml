@@ -2,7 +2,7 @@
 #   - push to master: build only (check; the RPMs are kept as a workflow artifact)
 #   - push a tag v*: build that tag and attach the RPMs to its release
 #   - Actions > rpm-xrootd6 > Run workflow (tag=...): rebuild an existing tag and attach
-# The xrootd 5 and 6 builds run as separate workflows; their RPMs differ by %{dist}.
+# Only the xrootd 6 build is kept (the xrootd 5 workflow was removed on 2026-12-02).
 # KISTI-GSDC installs the release assets with playbooks_ifarm R48.cms_xrdr_server.yml.
 name: rpm-xrootd6
 on:
