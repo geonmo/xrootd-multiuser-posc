@@ -80,5 +80,55 @@ owner=$(stat -c %U "$rt/data/smoke.bin")
 if [ -n "$posc_so" ] && ls -A "$rt/data" | grep -q '\.mu-part\.'; then
   echo "::error::POSC temporary file left behind"; ls -la "$rt/data"; exit 1
 fi
+checks="upload, download, md5 checksum, owner=$owner"
 
-echo "Smoke test passed: upload, download, md5 checksum, owner=$owner"
+if [ -n "$posc_so" ]; then
+  # No temporary file of name may be left, and the final name must not exist.
+  not_published() {
+    local name=$1 what=$2
+    for _ in $(seq 20); do
+      ls -A "$rt/data" | grep -q "^\.$name\.mu-part\." || break
+      sleep 0.5
+    done
+    if [ -e "$rt/data/$name" ]; then
+      echo "::error::$what: $name was published"; ls -la "$rt/data"; exit 1
+    fi
+    if ls -A "$rt/data" | grep -q "^\.$name\.mu-part\."; then
+      echo "::error::$what: temporary file of $name left behind"; ls -la "$rt/data"; exit 1
+    fi
+  }
+
+  # Short upload: 1 MiB sent, 2 MiB announced (oss.asize).  The close must
+  # fail and nothing may be published.  stdin keeps xrdcp from adding its own
+  # oss.asize.
+  if head -c 1048576 /dev/urandom | timeout 60 xrdcp --nopbar - "$url//short.bin?oss.asize=2097152"; then
+    echo "::error::short upload: xrdcp reported success"; exit 1
+  fi
+  not_published short.bin "short upload"
+
+  # Interrupted upload: the client dies mid-transfer; the server closes the
+  # file on disconnect, which must not publish it.
+  # The data comes from a FIFO held open by this shell, so the transfer
+  # stalls after 1 MiB without a helper process to clean up.
+  mkfifo "$rt/feed"
+  timeout 90 xrdcp --nopbar - "$url//cut.bin?oss.asize=2097152" < "$rt/feed" >/dev/null 2>&1 &
+  cut_pid=$!
+  exec 3> "$rt/feed"
+  head -c 1048576 /dev/urandom >&3
+  for _ in $(seq 40); do
+    ls -A "$rt/data" | grep -q '^\.cut\.bin\.mu-part\.' && break
+    sleep 0.5
+  done
+  ls -A "$rt/data" | grep -q '^\.cut\.bin\.mu-part\.' \
+    || { echo "::error::interrupted upload: no temporary file was created"; ls -la "$rt/data"; exit 1; }
+  sleep 2
+  kill -9 "$cut_pid" 2>/dev/null || true
+  pkill -9 -x xrdcp || true
+  exec 3>&-
+  not_published cut.bin "interrupted upload"
+  grep -q 'not persisting /short.bin' "$rt/xrootd.log" || { echo "::error::no POSC log line for short.bin"; exit 1; }
+  grep -q 'not persisting /cut.bin' "$rt/xrootd.log" || { echo "::error::no POSC log line for cut.bin"; exit 1; }
+  checks="$checks, short and interrupted uploads not published"
+fi
+
+echo "Smoke test passed: $checks"

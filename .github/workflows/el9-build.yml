@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         # XRootD release tags to build against; add more to widen coverage.
-        xrootd: [v6.2.1]
+        xrootd: [v6.2.2]
     env:
       XROOTD_PREFIX: /opt/xrootd
     steps:
@@ -40,7 +40,8 @@ jobs:
         run: .github/ci/build-xrootd.sh ${{ matrix.xrootd }} $XROOTD_PREFIX
 
       # The POSC plugin refuses to start unless libXrdMultiuser is stacked
-      # below it, so the smoke test needs a multiuser build too.
+      # above it (the outer osslib, which switches to the mapped user), so the
+      # smoke test needs a multiuser build too.
       - name: Check out xrootd-multiuser
         uses: actions/checkout@v7
         with:
@@ -58,5 +59,5 @@ jobs:
           cmake -S _multiuser -B _multiuser/build -DXROOTD_DIR=$XROOTD_PREFIX -DCMAKE_PREFIX_PATH=$XROOTD_PREFIX
           cmake --build _multiuser/build -j$(nproc)
 
-      - name: Smoke test (load in xrootd with multiuser, upload, download, checksum)
+      - name: Smoke test (load with multiuser, upload/download/checksum, short and interrupted uploads)
         run: .github/ci/smoke-test.sh $XROOTD_PREFIX _multiuser/build/libXrdMultiuser-*.so build/libXrdMultiuserPosc-*.so
