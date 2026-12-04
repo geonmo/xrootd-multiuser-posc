@@ -23,6 +23,7 @@
  *     multiuser.posc.enable on|off          # explicit setting wins
  *     ofs.persist auto                      # if multiuser.posc.enable is not set: on; else off
  *     multiuser.posc.journal <dir>          # required when enabled; see below
+ *     multiuser.posc.fsync on|off           # default on; flush file and name on close
  *     multiuser.posc.trace all|debug|info|none
  *
  * Journal: one file per in-flight upload, "<uid> <pid>\n<pfn of temp>\n",
@@ -81,6 +82,27 @@ const int Info  = 0x02;
 const int All   = 0xff;
 int mask = Info;
 inline bool On(int cls) {return (mask & cls) != 0;}
+}
+
+// fsync(2) error codes that mean "this file or file system cannot be
+// flushed", not "the flush failed": an OSS that does not implement Fsync()
+// (XrdOssDF's default), or a FUSE/network mount without fsync support.
+bool FsyncUnsupported(int rc)
+{
+    return rc == -EOPNOTSUPP || rc == -EINVAL || rc == -EISDIR || rc == -ENOSYS;
+}
+
+// Flush the directory entry of pfn (a rename or link into its parent).
+int SyncParentDir(const char *pfn)
+{
+    std::string dir(pfn);
+    auto slash = dir.rfind('/');
+    dir = (slash == std::string::npos) ? "." : (slash == 0 ? "/" : dir.substr(0, slash));
+    int fd = open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) {return -errno;}
+    int rc = fsync(fd) ? -errno : 0;
+    close(fd);
+    return rc;
 }
 
 // "<dir>/<name>" -> "<dir>/.<name>.mu-part.<token>", kept within NAME_MAX.
@@ -801,17 +823,31 @@ int PoscFile::Open(const char *path, int Oflag, mode_t Mode, XrdOucEnv &env)
 int PoscFile::Publish()
 {
     XrdOss &base = m_oss.Base();
-    if (!m_excl) {return base.Rename(m_tmp.c_str(), m_path.c_str());}
     char tmp_pfn[MAXPATHLEN + 1], final_pfn[MAXPATHLEN + 1];
     int rc;
-    if ((rc = base.Lfn2Pfn(m_tmp.c_str(), tmp_pfn, sizeof(tmp_pfn))) ||
-        (rc = base.Lfn2Pfn(m_path.c_str(), final_pfn, sizeof(final_pfn)))) {
-        return rc;
+    if (!m_excl) {
+        if ((rc = base.Rename(m_tmp.c_str(), m_path.c_str()))) {return rc;}
+    } else {
+        if ((rc = base.Lfn2Pfn(m_tmp.c_str(), tmp_pfn, sizeof(tmp_pfn))) ||
+            (rc = base.Lfn2Pfn(m_path.c_str(), final_pfn, sizeof(final_pfn)))) {
+            return rc;
+        }
+        if (link(tmp_pfn, final_pfn)) {return -errno;}
+        rc = base.Unlink(m_tmp.c_str());
+        if (rc && rc != -ENOENT) {
+            m_oss.Log().Emsg("Posc", rc, "remove temporary name after publishing", m_tmp.c_str());
+        }
     }
-    if (link(tmp_pfn, final_pfn)) {return -errno;}
-    rc = base.Unlink(m_tmp.c_str());
-    if (rc && rc != -ENOENT) {
-        m_oss.Log().Emsg("Posc", rc, "remove temporary name after publishing", m_tmp.c_str());
+    // The data was flushed before the rename; flush the new name as well so
+    // a crash right after the client was told "success" cannot lose it.  The
+    // file is already published, so a failure here is only logged.
+    if (m_oss.FsyncOnClose()) {
+        rc = base.Lfn2Pfn(m_path.c_str(), final_pfn, sizeof(final_pfn));
+        if (rc == 0) {rc = SyncParentDir(final_pfn);}
+        static std::atomic<bool> warned{false};
+        if (rc && !FsyncUnsupported(rc) && !warned.exchange(true)) {
+            m_oss.Log().Emsg("Posc", rc, "flush directory entry (logged once) of", m_path.c_str());
+        }
     }
     return 0;
 }
@@ -849,7 +885,12 @@ int PoscFile::Close(long long *retsz)
     bool short_file = false;
     if (m_asize >= 0) {
         struct stat st;
-        if (wrapDF.Fstat(&st) == 0 && st.st_size != m_asize) {
+        int st_rc = wrapDF.Fstat(&st);
+        if (st_rc) {
+            // The size cannot be checked: do not publish a possibly short file.
+            short_file = true;
+            m_oss.Log().Emsg("Posc", st_rc, "check size of upload; not persisting", m_path.c_str());
+        } else if (st.st_size != m_asize) {
             short_file = true;
             std::ostringstream ss;
             ss << "Incomplete file (" << st.st_size << " of " << m_asize << " bytes); not persisting";
@@ -865,7 +906,17 @@ int PoscFile::Close(long long *retsz)
     int sync_rc = 0;
     if (!short_file && m_oss.FsyncOnClose()) {
         sync_rc = wrapDF.Fsync();
-        if (sync_rc) {m_oss.Log().Emsg("Posc", sync_rc, "flush to storage; not persisting", m_path.c_str());}
+        if (FsyncUnsupported(sync_rc)) {
+            // Nothing to flush with: publish as without multiuser.posc.fsync.
+            static std::atomic<bool> warned{false};
+            if (!warned.exchange(true)) {
+                m_oss.Log().Emsg("Posc", sync_rc, "flush to storage (not supported here; publishing without it)",
+                                 m_path.c_str());
+            }
+            sync_rc = 0;
+        } else if (sync_rc) {
+            m_oss.Log().Emsg("Posc", sync_rc, "flush to storage; not persisting", m_path.c_str());
+        }
     }
     int rc = wrapDF.Close(retsz);
     if (rc == 0 && sync_rc) {

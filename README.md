@@ -31,13 +31,20 @@ missing, not creatable, or not mode 1733 and owned by the daemon.  If a
 journal entry cannot be written at run time, that one file is written in
 place (without POSC) and an error is logged.
 
-Before a completed upload is renamed to its final name the plugin calls
-fsync(2) on it (`multiuser.posc.fsync`, default on).  close(2) does not wait
-for write-back, so on a network file system the data can still be lost after
-a successful close (on Lustre, a client eviction discards dirty pages and
-logs `dirty page discard`), while the checksum computed on write already
-claims the file is complete.  If the flush fails, the upload is removed and
-the close reports the error, so the client retries.
+Before a completed POSC upload (a create with O_TRUNC that got a temporary
+file) is renamed to its final name, the plugin calls fsync(2) on it
+(`multiuser.posc.fsync`, default on).  close(2) does not wait for
+write-back, so on a network file system the data can still be lost after a
+successful close (on Lustre, a client eviction discards dirty pages and logs
+`dirty page discard`), while the checksum computed on write already claims
+the file is complete.  If the flush fails, the upload is removed and the
+close reports the error, so the client retries.  If the storage cannot flush
+at all (the OSS below does not implement Fsync, or fsync returns
+EINVAL/EOPNOTSUPP), this is logged once and uploads are published without it.
+After the rename the directory holding the final name is flushed too; a
+failure there is only logged, since the file is already published.
+Writes that do not go through POSC (no O_TRUNC, POSC disabled, xroot TPC)
+are not flushed by this setting.
 
 On SIGTERM (`systemctl stop/restart`) the plugin closes every file it has
 open, uploads and reads alike, with the IDs the file was opened with, and
