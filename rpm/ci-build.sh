@@ -42,6 +42,10 @@ if ! dnf -y -q "${enable[@]}" install git rpm-build rpmdevtools gzip \
     xrootd-server-devel >&2 || true
   exit 1
 fi
+# builddep (and any later dnf call) upgrades installed packages to the newest
+# version in the enabled repositories; lock xrootd to the version asked for
+dnf -y -q install python3-dnf-plugin-versionlock
+dnf -q versionlock add $(rpm -qa --qf '%{name}-%{epoch}:%{version}-%{release}\n' 'xrootd*')
 git config --global --add safe.directory "$PWD"
 
 defs=(--define "dist $DIST" --define "xrootd_major $XROOTD_MAJOR")
