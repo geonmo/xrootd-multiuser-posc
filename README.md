@@ -21,6 +21,7 @@ ofs.osslib ++ libXrdMultiuser.so
 multiuser.posc.enable on                            # default off; follows "ofs.persist auto" if unset
 multiuser.posc.journal /var/spool/xrootd/posc-journal   # mode 1733, owned by the daemon
 multiuser.posc.trace info                           # all|debug|info|none
+multiuser.posc.fsync on                             # default on; flush before publishing
 ```
 
 The server refuses to start if no `libXrdMultiuser` line follows this
@@ -29,6 +30,14 @@ POSC is enabled and the journal directory is
 missing, not creatable, or not mode 1733 and owned by the daemon.  If a
 journal entry cannot be written at run time, that one file is written in
 place (without POSC) and an error is logged.
+
+Before a completed upload is renamed to its final name the plugin calls
+fsync(2) on it (`multiuser.posc.fsync`, default on).  close(2) does not wait
+for write-back, so on a network file system the data can still be lost after
+a successful close (on Lustre, a client eviction discards dirty pages and
+logs `dirty page discard`), while the checksum computed on write already
+claims the file is complete.  If the flush fails, the upload is removed and
+the close reports the error, so the client retries.
 
 On SIGTERM (`systemctl stop/restart`) the plugin closes every file it has
 open, uploads and reads alike, with the IDs the file was opened with, and

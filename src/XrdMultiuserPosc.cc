@@ -329,6 +329,7 @@ public:
     void JournalDel(const std::string &tmp);
     XrdOss &Base() {return m_wrapped;}
     XrdSysError &Log() {return m_log;}
+    bool FsyncOnClose() const {return m_fsync;}
 
 private:
     bool FinishLocked(const std::string &path, const std::string &tmp);
@@ -340,6 +341,7 @@ private:
     XrdOss &m_wrapped;
     XrdSysError m_log;
     bool m_on{false};
+    bool m_fsync{true};
     std::string m_journal;
 
     std::mutex m_mutex;  // guards the three containers below
@@ -389,6 +391,11 @@ bool PoscOss::Config(const char *configfn)
             if (val && !strcmp(val, "on")) {enable = 1;}
             else if (val && !strcmp(val, "off")) {enable = 0;}
             else {m_log.Emsg("Config", "multiuser.posc.enable must be on or off"); cfg.Close(); return false;}
+        } else if (!strcmp(val, "multiuser.posc.fsync")) {
+            val = cfg.GetWord();
+            if (val && !strcmp(val, "on")) {m_fsync = true;}
+            else if (val && !strcmp(val, "off")) {m_fsync = false;}
+            else {m_log.Emsg("Config", "multiuser.posc.fsync must be on or off"); cfg.Close(); return false;}
         } else if (!strcmp(val, "multiuser.posc.journal")) {
             val = cfg.GetWord();
             if (!val || val[0] != '/') {m_log.Emsg("Config", "multiuser.posc.journal requires an absolute directory"); cfg.Close(); return false;}
@@ -849,8 +856,21 @@ int PoscFile::Close(long long *retsz)
             m_oss.Log().Emsg("Posc", ss.str().c_str(), m_path.c_str());
         }
     }
+    // close(2) does not wait for write-back: on a network file system (Lustre)
+    // the data may still be in the client page cache and can be discarded
+    // after a successful close, e.g. when the client is evicted.  The
+    // checksum computed on write would then describe data that never reached
+    // the storage.  Flush before publishing so such a failure aborts the
+    // upload instead of leaving a truncated or corrupted file.
+    int sync_rc = 0;
+    if (!short_file && m_oss.FsyncOnClose()) {
+        sync_rc = wrapDF.Fsync();
+        if (sync_rc) {m_oss.Log().Emsg("Posc", sync_rc, "flush to storage; not persisting", m_path.c_str());}
+    }
     int rc = wrapDF.Close(retsz);
-    if (rc == 0 && short_file) {
+    if (rc == 0 && sync_rc) {
+        rc = sync_rc;
+    } else if (rc == 0 && short_file) {
         rc = -EIO;
     } else if (rc == 0) {
         if (m_oss.Finish(m_path, m_tmp)) {
