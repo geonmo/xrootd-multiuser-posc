@@ -43,10 +43,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rpms-xrootd6
-          path: dist/*.rpm
+          path: |
+            dist/*.rpm
+            dist/RELEASE.md
       - if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.REF }}
           files: dist/*.rpm
+          body_path: dist/RELEASE.md
           overwrite_files: true

@@ -8,7 +8,9 @@
 #                        there is used
 #   XROOTD_VERSION  build against this xrootd instead (epoch 1), e.g. 5.9.7-1.2.osg25.el9 (optional)
 #   XROOTD_REPOS    extra OSG repositories to enable, e.g. osg-upcoming (optional)
-#   OUT             directory to copy the built RPMs into (default: dist/)
+#   OUT             directory to copy the built RPMs into (default: dist/); the files are
+#                   named <name>-<version>-<release>.xrootd<major>.<arch>.rpm, and
+#                   RELEASE.md there describes the build (used as the GitHub release text)
 # Usage: rpm/ci-build.sh   (run from the repository root, checkout of the commit to build)
 set -euo pipefail
 : "${SPEC:?}" "${DIST:?}" "${XROOTD_MAJOR:?}"
@@ -64,7 +66,46 @@ rpmbuild -ba "${defs[@]}" "$SPEC"
 rpm -q --qf '%{epoch}:%{version}-%{release}\n' xrootd-server-devel | grep -qx "1:${XROOTD_VERSION}" \
   || { echo "xrootd-server-devel is $(rpm -q xrootd-server-devel), expected ${XROOTD_VERSION}" >&2; exit 1; }
 
+# Name the files after the xrootd major they are built for: the dist tag
+# (.osg25 / .osg25up) alone does not say it.  Only the file name changes;
+# the package inside keeps its name-version-release.
 mkdir -p "$OUT"
-cp -v "$top"/RPMS/*/"${name}"-*.rpm "$top"/SRPMS/"${name}-${version}-${release}".src.rpm "$OUT"/
-rm -f "$OUT"/*-debuginfo-*.rpm "$OUT"/*-debugsource-*.rpm
+rpms=()
+for f in "$top"/RPMS/*/"${name}"-*.rpm "$top"/SRPMS/"${name}-${version}-${release}".src.rpm; do
+  case "$f" in *-debuginfo-*|*-debugsource-*) continue;; esac
+  base=$(basename "$f" .rpm)              # name-version-release.arch
+  arch=${base##*.}
+  dest="$OUT/${base%.*}.xrootd${XROOTD_MAJOR}.${arch}.rpm"
+  cp -v "$f" "$dest"
+  rpms+=("$dest")
+done
+
+# Release text: what this build was made with.
+binary=$(ls "$OUT"/*.xrootd"${XROOTD_MAJOR}".x86_64.rpm | head -1)
+{
+  echo "## ${name} ${version}-${release} for xrootd ${XROOTD_MAJOR}"
+  echo
+  echo "| | |"
+  echo "|---|---|"
+  echo "| Source | \`$(git describe --tags --always)\` ($(git rev-parse HEAD)) |"
+  echo "| Built against | xrootd \`$(rpm -q --qf '%{epoch}:%{version}-%{release}' xrootd-server-devel)\` (repositories: osg 25-main${XROOTD_REPOS:+, ${XROOTD_REPOS}}) |"
+  echo "| Build OS | $(cat /etc/redhat-release) |"
+  echo "| Compiler | $(g++ --version | head -1) |"
+  echo "| Tools | $(rpm -q --qf '%{name}-%{version}-%{release}  ' cmake rpm-build) |"
+  echo "| dist | \`${DIST}\` |"
+  if [ -n "${GITHUB_RUN_ID:-}" ]; then
+    echo "| Workflow run | ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} |"
+  fi
+  echo
+  echo "Requires (from the binary RPM):"
+  echo
+  echo '```'
+  rpm -qp --requires "$binary" | grep -vE '^(rpmlib|lib|ld-linux|rtld)' | sort -u
+  echo '```'
+  echo
+  echo "Files:"
+  echo
+  for f in "${rpms[@]}"; do echo "- \`$(basename "$f")\` (sha256 \`$(sha256sum "$f" | cut -d' ' -f1)\`)"; done
+} > "$OUT/RELEASE.md"
+cat "$OUT/RELEASE.md"
 ls -l "$OUT"
