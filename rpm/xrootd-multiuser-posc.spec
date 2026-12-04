@@ -1,5 +1,5 @@
 Name: xrootd-multiuser-posc
-Version: 0.3.0
+Version: 0.3.1
 Release: 1%{?dist}
 Summary: Persist-on-successful-close (rename-on-close) OSS plugin for xrootd-multiuser
 
@@ -48,13 +48,18 @@ install -d -m 1733 %{buildroot}%{_localstatedir}/spool/xrootd/posc-journal
 %dir %attr(1733,xrootd,xrootd) %{_localstatedir}/spool/xrootd/posc-journal
 
 %changelog
+* Fri Dec 04 2026 Geonmo Ryu <geonmo@kisti.re.kr> - 0.3.1-1
+- The final name's directory is flushed after the rename; if that fails the
+  close reports the error (the published file is left in place)
+- Every fsync error aborts the upload; storage that cannot flush needs
+  multiuser.posc.fsync off
+- An upload whose size cannot be checked (fstat fails) is no longer published
+- Built against xrootd 6.2.2-1.1.osg25up
+
 * Fri Dec 04 2026 Geonmo Ryu <geonmo@kisti.re.kr> - 0.3.0-1
 - fsync(2) a completed upload before renaming it to its final name
   (multiuser.posc.fsync, default on): a successful close does not mean the
-  data reached the storage; a failed flush now aborts the upload.  The final
-  name's directory is flushed after the rename; if that fails the close
-  reports the error
-- An upload whose size cannot be checked (fstat fails) is no longer published
+  data reached the storage; a failed flush now aborts the upload
 
 * Wed Dec 02 2026 Geonmo Ryu <geonmo@kisti.re.kr> - 0.2.0-2
 - Build against xrootd 5 or 6 (rpmbuild --define 'xrootd_major 6'); the plugin
