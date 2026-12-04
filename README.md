@@ -38,11 +38,13 @@ write-back, so on a network file system the data can still be lost after a
 successful close (on Lustre, a client eviction discards dirty pages and logs
 `dirty page discard`), while the checksum computed on write already claims
 the file is complete.  If the flush fails, the upload is removed and the
-close reports the error, so the client retries.  If the storage cannot flush
-at all (the OSS below does not implement Fsync, or fsync returns
-EINVAL/EOPNOTSUPP), this is logged once and uploads are published without it.
-After the rename the directory holding the final name is flushed too; a
-failure there is only logged, since the file is already published.
+close reports the error, so the client retries.  This includes storage that
+cannot flush at all (an OSS below that does not implement Fsync, a mount
+whose fsync returns EINVAL/EOPNOTSUPP): every upload fails there, so set
+`multiuser.posc.fsync off` on such storage.  After the rename the directory
+holding the final name is flushed too (opened with the uploading user's IDs,
+which therefore need read permission on it).  If that fails, the file stays
+under its final name but the close reports the error, so the client retries.
 Writes that do not go through POSC (no O_TRUNC, POSC disabled, xroot TPC)
 are not flushed by this setting.
 

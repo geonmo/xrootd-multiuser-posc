@@ -51,10 +51,9 @@ install -d -m 1733 %{buildroot}%{_localstatedir}/spool/xrootd/posc-journal
 * Fri Dec 04 2026 Geonmo Ryu <geonmo@kisti.re.kr> - 0.3.0-1
 - fsync(2) a completed upload before renaming it to its final name
   (multiuser.posc.fsync, default on): a successful close does not mean the
-  data reached the storage; a failed flush now aborts the upload.  Storage
-  that cannot flush (EINVAL/EOPNOTSUPP/EISDIR/ENOSYS) is logged once and
-  uploads are published without it; the final name's directory is flushed
-  after the rename
+  data reached the storage; a failed flush now aborts the upload.  The final
+  name's directory is flushed after the rename; if that fails the close
+  reports the error
 - An upload whose size cannot be checked (fstat fails) is no longer published
 
 * Wed Dec 02 2026 Geonmo Ryu <geonmo@kisti.re.kr> - 0.2.0-2
