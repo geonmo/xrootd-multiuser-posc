@@ -1,13 +1,11 @@
 # Build the RPM against OSG 25 upcoming xrootd 6.2.2-1.1 (osg-upcoming / osg-upcoming-testing; 6.2.1 was the first 6.x with the HTTP-TPC idle-connection fix #3001) and attach it to the GitHub release.
-#   - push to a branch: build only (check; the RPMs are kept as a workflow artifact)
-#   - push a tag v*: build that tag and attach the RPMs to its release
+#   - push a tag v*: build that tag and attach the RPMs to its release (branch pushes do not build)
 #   - Actions > rpm-xrootd6 > Run workflow (tag=...): rebuild an existing tag and attach
 # Only the xrootd 6 build is kept (the xrootd 5 workflow was removed on 2026-12-02).
 # KISTI-GSDC installs the release assets with playbooks_ifarm R48.cms_xrdr_server.yml.
 name: rpm-xrootd6
 on:
   push:
-    branches: ['**']
     tags: ['v*']
   workflow_dispatch:
     inputs:

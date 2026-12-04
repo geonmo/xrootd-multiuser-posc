@@ -1,8 +1,9 @@
 name: EL9 build
 
+# Runs when a release tag v* is pushed, or by hand (Actions > EL9 build > Run workflow).
 on:
   push:
-  pull_request:
+    tags: ['v*']
   workflow_dispatch:
 
 jobs:
