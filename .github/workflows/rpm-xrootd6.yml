@@ -1,4 +1,4 @@
-# Build the RPM against OSG 25 upcoming xrootd 6.2.2-1.1 (osg-upcoming / osg-upcoming-testing; 6.2.1 was the first 6.x with the HTTP-TPC idle-connection fix #3001) and attach it to the GitHub release.
+# Build the RPM against OSG 26 xrootd 6.2.2-1.1.osg26.el9 (osg 26-main release repository) and attach it to the GitHub release.
 #   - push a tag v*: build that tag and attach the RPMs to its release (branch pushes do not build)
 #   - Actions > rpm-xrootd6 > Run workflow (tag=...): rebuild an existing tag and attach
 # Only the xrootd 6 build is kept (the xrootd 5 workflow was removed on 2026-12-02).
@@ -22,10 +22,10 @@ jobs:
     env:
       REF: ${{ inputs.tag || github.ref_name }}
       SPEC: rpm/xrootd-multiuser-posc.spec
-      DIST: .osg25up.el9
+      DIST: .osg26.el9
       XROOTD_MAJOR: "6"
-      XROOTD_VERSION: 6.2.2-1.1.osg25up.el9
-      XROOTD_REPOS: "osg-upcoming osg-upcoming-testing"
+      XROOTD_VERSION: 6.2.2-1.1.osg26.el9
+      OSG_SERIES: 26-main
     steps:
       - run: dnf -y -q install git
       - uses: actions/checkout@v4

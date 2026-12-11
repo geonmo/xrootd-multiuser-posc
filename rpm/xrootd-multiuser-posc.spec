@@ -1,6 +1,6 @@
 Name: xrootd-multiuser-posc
 Version: 0.3.1
-Release: 1%{?dist}
+Release: 2%{?dist}
 Summary: Persist-on-successful-close (rename-on-close) OSS plugin for xrootd-multiuser
 
 License: Apache-2.0
@@ -48,6 +48,9 @@ install -d -m 1733 %{buildroot}%{_localstatedir}/spool/xrootd/posc-journal
 %dir %attr(1733,xrootd,xrootd) %{_localstatedir}/spool/xrootd/posc-journal
 
 %changelog
+* Fri Dec 11 2026 Geonmo Ryu <geonmo@kisti.re.kr> - 0.3.1-2
+- Rebuild against xrootd 6.2.2-1.1.osg26 (OSG 26 release repository)
+
 * Fri Dec 04 2026 Geonmo Ryu <geonmo@kisti.re.kr> - 0.3.1-1
 - The final name's directory is flushed after the rename; if that fails the
   close reports the error (the published file is left in place)
